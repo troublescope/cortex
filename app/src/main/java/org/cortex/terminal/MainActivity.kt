@@ -306,58 +306,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (!systemReady) {
-            isBootstrapping = true
-            val progress = if (bootstrapInstalledAtStart) null else BootstrapDialog(this)
-            bootstrapDialog = progress
-            try {
-                progress?.show()
-            } catch (e: Exception) {
-                android.util.Log.e("MainActivity", "Failed to show progress dialog", e)
-            }
-            kotlin.concurrent.thread(name = "Cortex-Bootstrap") {
-                // Whatever happens in here, the modal progress dialog below must be dismissed;
-                // an uncaught error used to leave "Extracting base system..." on screen forever.
-                val success = try {
-                    runBootstrapOnce(root) { percent ->
-                        runOnUiThread {
-                            if (progress != null) {
-                                progress.isIndeterminate = false
-                                progress.progress = percent
-                            }
-                        }
-                    }
-                } catch (t: Throwable) {
-                    android.util.Log.e("MainActivity", "Bootstrap failed", t)
-                    false
-                }
-
-                runOnUiThread {
-                    try {
-                        if (progress != null && progress.isShowing) {
-                            progress.dismiss()
-                        }
-                    } catch (e: Exception) {}
-                    bootstrapDialog = null
-                    isBootstrapping = false
-                    if (isFinishing || isDestroyed) {
-                        // A re-created activity runs its own wait/finish sequence.
-                        return@runOnUiThread
-                    }
-                    if (success) {
-                        createNewSession()
-                        terminalView.post {
-                            terminalView.showKeyboard()
-                        }
-                        checkAndRequestStoragePermission()
-                    } else {
-                        android.widget.Toast.makeText(
-                            this,
-                            getString(R.string.bootstrap_failed),
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-            }
+            startBootstrapFlow(root, bootstrapInstalledAtStart)
         } else {
             checkAndRequestStoragePermission()
             if (sessionManager.sessions.isEmpty()) {
@@ -629,11 +578,109 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun startBootstrapFlow(root: java.io.File, bootstrapInstalledAtStart: Boolean) {
+        isBootstrapping = true
+        val progress = if (bootstrapInstalledAtStart) null else BootstrapDialog(this)
+        bootstrapDialog = progress
+        try {
+            progress?.show()
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "Failed to show progress dialog", e)
+        }
+        kotlin.concurrent.thread(name = "Cortex-Bootstrap") {
+            // Whatever happens in here, the modal progress dialog below must be dismissed;
+            // an uncaught error used to leave "Extracting base system..." on screen forever.
+            val success = try {
+                runBootstrapOnce(root) { status ->
+                    runOnUiThread {
+                        if (progress == null) return@runOnUiThread
+                        when (status.phase) {
+                            BootstrapManager.BootstrapPhase.DOWNLOADING -> {
+                                if (status.totalBytes > 0L) {
+                                    val dlMb = String.format(java.util.Locale.US, "%.1f", status.downloadedBytes / (1024f * 1024f))
+                                    val totalMb = String.format(java.util.Locale.US, "%.1f", status.totalBytes / (1024f * 1024f))
+                                    progress.message = getString(R.string.bootstrap_downloading_size, dlMb, totalMb)
+                                } else {
+                                    progress.message = getString(R.string.bootstrap_downloading)
+                                }
+                                if (status.percent != null) {
+                                    progress.isIndeterminate = false
+                                    progress.progress = status.percent
+                                } else {
+                                    progress.isIndeterminate = true
+                                }
+                            }
+                            BootstrapManager.BootstrapPhase.EXTRACTING -> {
+                                progress.message = getString(R.string.bootstrap_progress)
+                                if (status.percent != null) {
+                                    progress.isIndeterminate = false
+                                    progress.progress = status.percent
+                                } else {
+                                    progress.isIndeterminate = true
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.e("MainActivity", "Bootstrap failed", t)
+                false
+            }
+
+            runOnUiThread {
+                try {
+                    if (progress != null && progress.isShowing) {
+                        progress.dismiss()
+                    }
+                } catch (e: Exception) {}
+                bootstrapDialog = null
+                isBootstrapping = false
+                if (isFinishing || isDestroyed) {
+                    // A re-created activity runs its own wait/finish sequence.
+                    return@runOnUiThread
+                }
+                if (success) {
+                    createNewSession()
+                    terminalView.post {
+                        terminalView.showKeyboard()
+                    }
+                    checkAndRequestStoragePermission()
+                } else if (BootstrapManager.lastBootstrapNetworkError) {
+                    val isNotFound = BootstrapManager.lastBootstrapFailure == BootstrapManager.DownloadFailure.NOT_FOUND
+                    val title = getString(
+                        if (isNotFound) R.string.bootstrap_download_not_found_title
+                        else R.string.bootstrap_internet_required_title
+                    )
+                    val message = getString(
+                        if (isNotFound) R.string.bootstrap_download_not_found_message
+                        else R.string.bootstrap_internet_required_message
+                    )
+                    BootstrapErrorDialog(
+                        activity = this,
+                        title = title,
+                        message = message,
+                        onRetry = { startBootstrapFlow(root, bootstrapInstalledAtStart = false) },
+                        onClose = { finish() }
+                    ).show()
+                } else {
+                    android.widget.Toast.makeText(
+                        this,
+                        getString(R.string.bootstrap_failed),
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
     /**
      * Extracts the Ubuntu base system, at most once at a time per process. A caller that arrives
      * while another extraction is running waits for it and reports whether it succeeded.
      */
-    private fun runBootstrapOnce(root: java.io.File, onProgress: ((Int) -> Unit)? = null): Boolean {
+    private fun runBootstrapOnce(
+        root: java.io.File,
+        onStatus: ((BootstrapManager.BootstrapStatus) -> Unit)? = null
+    ): Boolean {
         val isOwner = synchronized(bootstrapLock) {
             if (bootstrapInProgress) {
                 false
@@ -659,7 +706,7 @@ class MainActivity : AppCompatActivity() {
                 startMaintenance(root)
                 return true
             }
-            val installed = BootstrapManager.installBootstrapFromAssets(this, onProgress)
+            val installed = BootstrapManager.installBootstrapFromAssets(this, onStatus = onStatus)
             if (installed) {
                 // The base system is in place and configured; a hiccup in the C development
                 // packages must not turn a working install into "Failed to initialize environment".

@@ -69,7 +69,7 @@ object DevPackages {
      */
     fun assetNames(is64Bit: Boolean): List<String> {
         val base = if (is64Bit) "devpkgs-arm64" else "devpkgs-arm"
-        return listOf("$base.tar", "$base.tar.gz")
+        return listOf("$base.tar.zst", "$base.tar", "$base.tar.gz")
     }
 
     private val installing = java.util.concurrent.locks.ReentrantLock()

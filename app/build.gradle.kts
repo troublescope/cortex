@@ -24,7 +24,7 @@ android {
         externalNativeBuild {
             cmake {
                 arguments("-DANDROID_STL=none")
-                cFlags("-std=c11", "-Wall", "-O3")
+                cFlags("-std=c11", "-Wall", "-O3", "-ffunction-sections", "-fdata-sections")
             }
         }
     }

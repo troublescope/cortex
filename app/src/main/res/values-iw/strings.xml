@@ -129,4 +129,12 @@
     <string name="desktop_retry">לנסות שוב</string>
     <string name="desktop_key_keyboard">מקלדת</string>
     <string name="desktop_stop">עצירה</string>
+    <string name="bootstrap_downloading">Setting up Cortex Glibc environment…\nInternet connection required. Downloading base system…</string>
+    <string name="bootstrap_downloading_size">Setting up Cortex Glibc environment…\nInternet connection required. Downloading base system (%1$s MB / %2$s MB)…</string>
+    <string name="bootstrap_internet_required_title">Internet Connection Required</string>
+    <string name="bootstrap_internet_required_message">Cortex needs an internet connection to download the Ubuntu base system on first launch.\n\nPlease check your connection and try again.</string>
+    <string name="bootstrap_retry">Retry</string>
+    <string name="bootstrap_close">Close</string>
+    <string name="bootstrap_download_not_found_title">System Package Unavailable</string>
+    <string name="bootstrap_download_not_found_message">Could not find the Ubuntu base system on the release server (HTTP 404).\n\nPlease try again shortly or check for an app update.</string>
 </resources>

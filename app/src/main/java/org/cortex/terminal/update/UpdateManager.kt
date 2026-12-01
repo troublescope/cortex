@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object UpdateManager {
 
     private const val GITHUB_LATEST_RELEASE_URL =
-        "https://api.github.com/repos/ssfuisu/cortex/releases/latest"
+        "https://api.github.com/repos/troublescope/cortex/releases/latest"
 
     data class ReleaseAsset(
         val name: String,

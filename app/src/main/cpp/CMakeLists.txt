@@ -23,6 +23,7 @@ target_link_libraries(
 target_link_options(
     cortex-pty
     PRIVATE
+    "-Wl,--gc-sections"
     "-Wl,-z,max-page-size=16384"
 )
 

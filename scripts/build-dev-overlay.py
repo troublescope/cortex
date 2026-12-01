@@ -303,11 +303,25 @@ def build_overlay(deb_paths, arch, out_path, log=print):
 
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     tmp = out_path + ".tmp"
-    with open(tmp, "wb") as raw:
-        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as gz:
-            with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as tf:
-                for e in entries:
-                    tf.addfile(e.info, io.BytesIO(e.data) if e.data is not None else None)
+    use_zstd = out_path.endswith(".zst")
+    if use_zstd:
+        tar_buf = io.BytesIO()
+        with tarfile.open(fileobj=tar_buf, mode="w", format=tarfile.GNU_FORMAT) as tf:
+            for e in entries:
+                tf.addfile(e.info, io.BytesIO(e.data) if e.data is not None else None)
+        proc = subprocess.run(
+            ["zstd", "-19", "-T0", "-q", "-f", "-", "-o", tmp],
+            input=tar_buf.getvalue(),
+            stderr=subprocess.PIPE,
+        )
+        if proc.returncode != 0:
+            raise OverlayError("zstd failed: %s" % proc.stderr.decode("utf-8", "replace").strip())
+    else:
+        with open(tmp, "wb") as raw:
+            with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as gz:
+                with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as tf:
+                    for e in entries:
+                        tf.addfile(e.info, io.BytesIO(e.data) if e.data is not None else None)
     try:
         verify_overlay(tmp, arch)
     except BaseException:
@@ -322,9 +336,20 @@ def build_overlay(deb_paths, arch, out_path, log=print):
 # --- checking an overlay ------------------------------------------------------------------------
 
 
+def _open_overlay_tar(path):
+    with open(path, "rb") as f:
+        magic = f.read(4)
+    if magic == b"\x28\xb5\x2f\xfd":
+        proc = subprocess.run(["zstd", "-dc", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if proc.returncode != 0:
+            raise OverlayError("zstd -dc %s failed: %s" % (path, proc.stderr.decode("utf-8", "replace").strip()))
+        return tarfile.open(fileobj=io.BytesIO(proc.stdout), mode="r:")
+    return tarfile.open(path, "r:gz")
+
+
 def verify_overlay(path, arch):
     """Raise OverlayError unless the overlay is complete and consistent with its own dpkg records."""
-    with tarfile.open(path, "r:gz") as tf:
+    with _open_overlay_tar(path) as tf:
         members = {m.name: m for m in tf.getmembers()}
 
         def data(name):

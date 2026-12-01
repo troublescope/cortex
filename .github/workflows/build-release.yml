@@ -105,20 +105,22 @@ jobs:
         run: |
           set -euo pipefail
           # No fallback keys: a release must never be signed with a key that is not the project's.
-          for v in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD \
-                   RELEASE_OLD_KEYSTORE_BASE64 RELEASE_OLD_STORE_PASSWORD RELEASE_OLD_KEY_ALIAS RELEASE_OLD_KEY_PASSWORD; do
+          for v in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
             if [ -z "${!v:-}" ]; then
               echo "ERROR: repository secret $v is not set"
               exit 1
             fi
           done
-          echo "Restoring release keystores from secrets..."
+          echo "Restoring release keystore from secrets..."
           echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > app/cortex-release.keystore
-          echo "$RELEASE_OLD_KEYSTORE_BASE64" | base64 -d > app/cortex-release-old.keystore
-          chmod 0600 app/cortex-release.keystore app/cortex-release-old.keystore
+          chmod 0600 app/cortex-release.keystore
           keytool -list -keystore app/cortex-release.keystore -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null
-          keytool -list -keystore app/cortex-release-old.keystore -storepass "$RELEASE_OLD_STORE_PASSWORD" -alias "$RELEASE_OLD_KEY_ALIAS" >/dev/null
-          test -s signing/cortex.lineage
+          if [ -n "${RELEASE_OLD_KEYSTORE_BASE64:-}" ] && [ -n "${RELEASE_OLD_STORE_PASSWORD:-}" ] && [ -n "${RELEASE_OLD_KEY_ALIAS:-}" ]; then
+            echo "$RELEASE_OLD_KEYSTORE_BASE64" | base64 -d > app/cortex-release-old.keystore
+            chmod 0600 app/cortex-release-old.keystore
+            keytool -list -keystore app/cortex-release-old.keystore -storepass "$RELEASE_OLD_STORE_PASSWORD" -alias "$RELEASE_OLD_KEY_ALIAS" >/dev/null
+            test -s signing/cortex.lineage
+          fi
 
       - name: Cache cortex-hook Libraries
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -137,6 +139,8 @@ jobs:
           scripts/build-gosys.sh
           aarch64-linux-gnu-gcc -std=gnu11 -shared -fPIC -O3 -fno-delete-null-pointer-checks -Wall -Wno-nonnull-compare -Wl,-z,max-page-size=16384 -o hook-libs/libcortex-hook-arm64.so app/src/main/cpp/cortex-hook.c -ldl
           arm-linux-gnueabihf-gcc -std=gnu11 -shared -fPIC -O3 -fno-delete-null-pointer-checks -Wall -Wno-nonnull-compare -Wl,-z,max-page-size=16384 -o hook-libs/libcortex-hook-arm.so app/src/main/cpp/cortex-hook.c -ldl
+          aarch64-linux-gnu-strip --strip-unneeded hook-libs/libcortex-hook-arm64.so
+          arm-linux-gnueabihf-strip --strip-unneeded hook-libs/libcortex-hook-arm.so
 
           echo "Verifying 16 KB page alignment of LOAD segments in libcortex-hook-arm64.so..."
           python3 - << 'EOF'
@@ -171,7 +175,7 @@ jobs:
             app/src/main/assets/bootstrap-arm64.tar.zst
             app/src/main/assets/bootstrap-arm.tar.zst
             app/src/main/assets/cacert.pem
-          key: bootstrap-rootfs-v6-${{ hashFiles('scripts/setup-extra-rootfs.sh', 'scripts/patch-bootstrap-ld.py', 'app/src/main/assets/scripts/**', 'app/src/main/cpp/cortex-hook.c', 'app/src/main/cpp/hook/**', 'app/src/main/assets/*.gpg', '.github/workflows/build-release.yml') }}
+          key: bootstrap-rootfs-v7-${{ hashFiles('scripts/setup-extra-rootfs.sh', 'scripts/patch-bootstrap-ld.py', 'app/src/main/assets/scripts/**', 'app/src/main/cpp/cortex-hook.c', 'app/src/main/cpp/hook/**', 'app/src/main/assets/*.gpg', '.github/workflows/build-release.yml') }}
 
       - name: Set up QEMU for multi-arch containers
         if: steps.cache-bootstrap.outputs.cache-hit != 'true'
@@ -204,26 +208,27 @@ jobs:
           test "$(wc -c < extra-rootfs/etc/ssl/certs/ca-certificates.crt)" -gt 100000
           cp extra-rootfs/etc/ssl/certs/ca-certificates.crt app/src/main/assets/cacert.pem
           mkdir -p extra-rootfs/usr/lib/ssl extra-rootfs/etc/pki/tls/certs
-          cp extra-rootfs/etc/ssl/certs/ca-certificates.crt extra-rootfs/etc/ssl/cert.pem
-          cp extra-rootfs/etc/ssl/certs/ca-certificates.crt extra-rootfs/usr/lib/ssl/cert.pem
-          cp extra-rootfs/etc/ssl/certs/ca-certificates.crt extra-rootfs/etc/pki/tls/certs/ca-bundle.crt
+          ln -sf /etc/ssl/certs/ca-certificates.crt extra-rootfs/etc/ssl/cert.pem
+          ln -sf /etc/ssl/certs/ca-certificates.crt extra-rootfs/usr/lib/ssl/cert.pem
+          ln -sf /etc/ssl/certs/ca-certificates.crt extra-rootfs/etc/pki/tls/certs/ca-bundle.crt
           mkdir -p extra-rootfs/usr/share/keyrings extra-rootfs/etc/apt/keyrings extra-rootfs/etc/apt/trusted.gpg.d extra-rootfs/etc/gnupg extra-rootfs/home/.gnupg extra-rootfs/root/.gnupg
           if [ -d /usr/share/keyrings ]; then
             cp -r /usr/share/keyrings/* extra-rootfs/usr/share/keyrings/ 2>/dev/null || true
           fi
           cp app/src/main/assets/*.gpg extra-rootfs/usr/share/keyrings/
-          cp extra-rootfs/usr/share/keyrings/ubuntu-archive-keyring.gpg extra-rootfs/etc/apt/keyrings/ubuntu-archive-keyring.gpg
-          cp extra-rootfs/usr/share/keyrings/ubuntu-archive-keyring.gpg extra-rootfs/etc/apt/trusted.gpg
-          cp extra-rootfs/usr/share/keyrings/ubuntu-archive-keyring.gpg extra-rootfs/etc/apt/trusted.gpg.d/ubuntu-archive-keyring.gpg
-          cp extra-rootfs/usr/share/keyrings/ubuntu-archive-keyring.gpg extra-rootfs/etc/gnupg/trustedkeys.gpg
-          cp extra-rootfs/usr/share/keyrings/ubuntu-archive-keyring.gpg extra-rootfs/home/.gnupg/trustedkeys.gpg
-          cp extra-rootfs/usr/share/keyrings/ubuntu-archive-keyring.gpg extra-rootfs/root/.gnupg/trustedkeys.gpg
+          ln -sf /usr/share/keyrings/ubuntu-archive-keyring.gpg extra-rootfs/etc/apt/keyrings/ubuntu-archive-keyring.gpg
+          ln -sf /usr/share/keyrings/ubuntu-archive-keyring.gpg extra-rootfs/etc/apt/trusted.gpg
+          ln -sf /usr/share/keyrings/ubuntu-archive-keyring.gpg extra-rootfs/etc/apt/trusted.gpg.d/ubuntu-archive-keyring.gpg
+          ln -sf /usr/share/keyrings/ubuntu-archive-keyring.gpg extra-rootfs/etc/gnupg/trustedkeys.gpg
+          ln -sf /usr/share/keyrings/ubuntu-archive-keyring.gpg extra-rootfs/home/.gnupg/trustedkeys.gpg
+          ln -sf /usr/share/keyrings/ubuntu-archive-keyring.gpg extra-rootfs/root/.gnupg/trustedkeys.gpg
           if [ -d /usr/share/dpkg ]; then
             cp -r /usr/share/dpkg/* extra-rootfs/usr/share/dpkg/
           fi
           if [ -d /usr/share/zoneinfo ]; then
             mkdir -p extra-rootfs/usr/share
             cp -r /usr/share/zoneinfo extra-rootfs/usr/share/
+            rm -rf extra-rootfs/usr/share/zoneinfo/posix extra-rootfs/usr/share/zoneinfo/right
           fi
           printf 'APT::Sandbox::User "root";\nAPT::Sandbox::Seccomp "false";\nAcquire::ForceIPv4 "true";\nAcquire::Connect::AddrConfig "false";\nAcquire::SRV "false";\nAcquire::Languages "none";\nAcquire::GzipIndexes "true";\nDir::dpkg::cputable "/usr/share/dpkg/cputable";\nDir::dpkg::tupletable "/usr/share/dpkg/tupletable";\nDir::dpkg::triplettable "/usr/share/dpkg/triplettable";\nDPkg::Install::Recursive "false";\nDpkg::Progress-Fancy "false";\nAPT::Color "false";\nDPkg::Options {\n   "--force-confdef";\n   "--force-confold";\n   "--force-unsafe-io";\n};\n' > extra-rootfs/etc/apt/apt.conf.d/01sandbox
           mkdir -p extra-rootfs/etc/apt/sources.list.d
@@ -292,6 +297,12 @@ jobs:
             # 58 MB of the archive (lz4, which the APK's deflate cannot shrink). /usr/local/bin/apt runs
             # "apt-get update" before the first command that needs them (apt-autoupdate.sh).
             docker exec "$cid" sh -c 'find /var/lib/apt/lists -mindepth 1 -maxdepth 1 ! -name partial -exec rm -rf {} +'
+            docker exec "$cid" sh -c '
+              rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/* /usr/share/lintian/* /var/log/* /var/cache/debconf/*-old 2>/dev/null || true
+              if [ -d /usr/share/locale ]; then
+                find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name "en*" ! -name "locale.alias" -exec rm -rf {} + 2>/dev/null || true
+              fi
+            '
           }
 
           echo "Preparing 64-bit Ubuntu 26.04 LTS minimal bootstrap..."
@@ -343,8 +354,8 @@ jobs:
           # package) from being installed. These tarballs hold the stock libc6-dev, libc-dev-bin, libcrypt-dev,
           # linux-libc-dev and rpcsvc-proto, registered in dpkg's database; the app unpacks them next to the
           # pinned glibc (DevPackages.kt). The indexes are checked against the pinned archive keyring.
-          python3 scripts/build-dev-overlay.py --arch arm64 --keyring app/src/main/assets/ubuntu-archive-keyring.gpg --out app/src/main/assets/devpkgs-arm64.tar.gz
-          python3 scripts/build-dev-overlay.py --arch armhf --keyring app/src/main/assets/ubuntu-archive-keyring.gpg --out app/src/main/assets/devpkgs-arm.tar.gz
+          python3 scripts/build-dev-overlay.py --arch arm64 --keyring app/src/main/assets/ubuntu-archive-keyring.gpg --out app/src/main/assets/devpkgs-arm64.tar.zst
+          python3 scripts/build-dev-overlay.py --arch armhf --keyring app/src/main/assets/ubuntu-archive-keyring.gpg --out app/src/main/assets/devpkgs-arm.tar.zst
           ls -lh app/src/main/assets/devpkgs-*
 
       # Static Go programs (hook/go_programs.c, gosys/): built for AArch64, patched like the hook does
@@ -450,19 +461,30 @@ jobs:
           echo "Found 64-bit APK: $ARM64_RAW"
           echo "Found 32-bit APK: $ARM32_RAW"
 
-          # Signing key rotation (APK Signature Scheme v3.x): the APK carries the proof that the new
-          # key succeeds the old one (signing/cortex.lineage). Android 13+ uses the new key (v3.1
-          # block); older devices keep seeing the original key, so installed copies keep updating.
+          HAS_ROTATION=false
+          if [ -f "$OLD_KS_FILE" ] && [ -s "$LINEAGE" ] && [ -n "${RELEASE_OLD_STORE_PASSWORD:-}" ]; then
+            HAS_ROTATION=true
+          fi
+
+          # Signing key rotation (APK Signature Scheme v3.x) when an old keystore + lineage exist;
+          # otherwise single-keystore signing (v2/v3).
           sign_apk() {
-            "$APKSIGNER" sign \
-              --ks "$OLD_KS_FILE" --ks-key-alias "$RELEASE_OLD_KEY_ALIAS" \
-              --ks-pass "pass:$RELEASE_OLD_STORE_PASSWORD" --key-pass "pass:$RELEASE_OLD_KEY_PASSWORD" \
-              --next-signer \
-              --ks "$KS_FILE" --ks-key-alias "$RELEASE_KEY_ALIAS" \
-              --ks-pass "pass:$RELEASE_STORE_PASSWORD" --key-pass "pass:$RELEASE_KEY_PASSWORD" \
-              --lineage "$LINEAGE" \
-              --rotation-min-sdk-version 33 \
-              --out "$2" "$1"
+            if [ "$HAS_ROTATION" = "true" ]; then
+              "$APKSIGNER" sign \
+                --ks "$OLD_KS_FILE" --ks-key-alias "$RELEASE_OLD_KEY_ALIAS" \
+                --ks-pass "pass:$RELEASE_OLD_STORE_PASSWORD" --key-pass "pass:$RELEASE_OLD_KEY_PASSWORD" \
+                --next-signer \
+                --ks "$KS_FILE" --ks-key-alias "$RELEASE_KEY_ALIAS" \
+                --ks-pass "pass:$RELEASE_STORE_PASSWORD" --key-pass "pass:$RELEASE_KEY_PASSWORD" \
+                --lineage "$LINEAGE" \
+                --rotation-min-sdk-version 33 \
+                --out "$2" "$1"
+            else
+              "$APKSIGNER" sign \
+                --ks "$KS_FILE" --ks-key-alias "$RELEASE_KEY_ALIAS" \
+                --ks-pass "pass:$RELEASE_STORE_PASSWORD" --key-pass "pass:$RELEASE_KEY_PASSWORD" \
+                --out "$2" "$1"
+            fi
           }
 
           # Verify 16 KB page alignment on arm64 native libraries inside the built APK
@@ -492,36 +514,63 @@ jobs:
           echo "Assets in the raw APKs (before stripping):"
           for raw in "$ARM64_RAW" "$ARM32_RAW"; do echo "$raw:"; unzip -l "$raw" | awk '$4 ~ /^assets\// {print "  " $1 " " $4}'; done
 
-          # 1. Strip opposite arch assets from 64-bit APK to minimize download size
-          echo "Optimizing 64-bit APK size: stripping 32-bit assets..."
-          zip -d "$ARM64_RAW" "assets/bootstrap-arm.tar*" "assets/devpkgs-arm.tar*" "assets/libcortex-hook-arm.so" || true
+          IS_SLIM_RELEASE=false
+          if [ "${{ github.event_name }}" != "pull_request" ] && [ "${{ github.event.inputs.dry_run }}" != "true" ]; then
+            IS_SLIM_RELEASE=true
+          fi
+
+          # 1. Strip opposite arch assets (and bootstrap/devpkgs for slim releases) from 64-bit APK
+          echo "Optimizing 64-bit APK size (slim_release=$IS_SLIM_RELEASE)..."
+          if [ "$IS_SLIM_RELEASE" = "true" ]; then
+            zip -d "$ARM64_RAW" "assets/bootstrap-*.tar*" "assets/devpkgs-*.tar*" "assets/libcortex-hook-arm.so" || true
+          else
+            zip -d "$ARM64_RAW" "assets/bootstrap-arm.tar*" "assets/devpkgs-arm.tar*" "assets/libcortex-hook-arm.so" || true
+          fi
           $ZIPALIGN -f -p 4 "$ARM64_RAW" release-apks/arm64-aligned.apk
           sign_apk release-apks/arm64-aligned.apk release-apks/Cortex-arm64-v8a-signed.apk
           rm -f release-apks/arm64-aligned.apk
 
-          # 2. Strip opposite arch assets from 32-bit APK to minimize download size
-          echo "Optimizing 32-bit APK size: stripping 64-bit assets..."
-          zip -d "$ARM32_RAW" "assets/bootstrap-arm64.tar*" "assets/devpkgs-arm64.tar*" "assets/libcortex-hook-arm64.so" || true
+          # 2. Strip opposite arch assets (and bootstrap/devpkgs for slim releases) from 32-bit APK
+          echo "Optimizing 32-bit APK size (slim_release=$IS_SLIM_RELEASE)..."
+          if [ "$IS_SLIM_RELEASE" = "true" ]; then
+            zip -d "$ARM32_RAW" "assets/bootstrap-*.tar*" "assets/devpkgs-*.tar*" "assets/libcortex-hook-arm64.so" || true
+          else
+            zip -d "$ARM32_RAW" "assets/bootstrap-arm64.tar*" "assets/devpkgs-arm64.tar*" "assets/libcortex-hook-arm64.so" || true
+          fi
           $ZIPALIGN -f -p 4 "$ARM32_RAW" release-apks/arm32-aligned.apk
           sign_apk release-apks/arm32-aligned.apk release-apks/Cortex-armeabi-v7a-signed.apk
           rm -f release-apks/arm32-aligned.apk
 
-          # Verify signatures, certificates and the rotation lineage
+          if [ "$IS_SLIM_RELEASE" = "true" ]; then
+            cp app/src/main/assets/bootstrap-arm64.tar.zst \
+               app/src/main/assets/bootstrap-arm.tar.zst \
+               app/src/main/assets/devpkgs-arm64.tar.zst \
+               app/src/main/assets/devpkgs-arm.tar.zst \
+               release-apks/
+          fi
+
+          # Verify signatures and certificates
           fingerprint() {
             keytool -list -v -keystore "$1" -storepass "$2" -alias "$3" | awk '/SHA256:/ {gsub(":", "", $2); print tolower($2); exit}'
           }
           NEW_FP=$(fingerprint "$KS_FILE" "$RELEASE_STORE_PASSWORD" "$RELEASE_KEY_ALIAS")
-          OLD_FP=$(fingerprint "$OLD_KS_FILE" "$RELEASE_OLD_STORE_PASSWORD" "$RELEASE_OLD_KEY_ALIAS")
-          if [ -z "$NEW_FP" ] || [ -z "$OLD_FP" ] || [ "$NEW_FP" = "$OLD_FP" ]; then
-            echo "ERROR: could not read two different certificate fingerprints (new='$NEW_FP' old='$OLD_FP')"
+          if [ -z "$NEW_FP" ]; then
+            echo "ERROR: could not read release certificate fingerprint"
             exit 1
           fi
-          echo "New signing certificate SHA-256: $NEW_FP"
-          echo "Old signing certificate SHA-256: $OLD_FP"
+          echo "Signing certificate SHA-256: $NEW_FP"
 
-          LINEAGE_OUT=$("$APKSIGNER" lineage --in "$LINEAGE" --print-certs)
-          echo "$LINEAGE_OUT" | tr 'A-Z' 'a-z' | grep -q "$OLD_FP" || { echo "ERROR: lineage does not contain the old certificate"; exit 1; }
-          echo "$LINEAGE_OUT" | tr 'A-Z' 'a-z' | grep -q "$NEW_FP" || { echo "ERROR: lineage does not contain the new certificate"; exit 1; }
+          if [ "$HAS_ROTATION" = "true" ]; then
+            OLD_FP=$(fingerprint "$OLD_KS_FILE" "$RELEASE_OLD_STORE_PASSWORD" "$RELEASE_OLD_KEY_ALIAS")
+            if [ -z "$OLD_FP" ] || [ "$NEW_FP" = "$OLD_FP" ]; then
+              echo "ERROR: could not read two different certificate fingerprints (new='$NEW_FP' old='$OLD_FP')"
+              exit 1
+            fi
+            echo "Old signing certificate SHA-256: $OLD_FP"
+            LINEAGE_OUT=$("$APKSIGNER" lineage --in "$LINEAGE" --print-certs)
+            echo "$LINEAGE_OUT" | tr 'A-Z' 'a-z' | grep -q "$OLD_FP" || { echo "ERROR: lineage does not contain the old certificate"; exit 1; }
+            echo "$LINEAGE_OUT" | tr 'A-Z' 'a-z' | grep -q "$NEW_FP" || { echo "ERROR: lineage does not contain the new certificate"; exit 1; }
+          fi
 
           for apk in release-apks/Cortex-arm64-v8a-signed.apk release-apks/Cortex-armeabi-v7a-signed.apk; do
             CERT_OUT=$("$APKSIGNER" verify --verbose --print-certs "$apk")
@@ -531,31 +580,43 @@ jobs:
               exit 1
             fi
             echo "$CERT_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" || { echo "ERROR: $apk has no valid v2 signature"; exit 1; }
-            echo "$CERT_OUT" | grep -q "Verified using v3.1 scheme (APK Signature Scheme v3.1): true" || { echo "ERROR: $apk has no valid v3.1 (key rotation) signature"; exit 1; }
-            V31_FP=$(echo "$CERT_OUT" | awk '/V3\.1 Signer:.*certificate SHA-256 digest:/ {print tolower($NF); exit}')
-            V30_FP=$(echo "$CERT_OUT" | awk '/V3\.0 Signer:.*certificate SHA-256 digest:/ {print tolower($NF); exit}')
-            if [ "$V31_FP" != "$NEW_FP" ]; then
-              echo "ERROR: $apk v3.1 signer is '$V31_FP', expected the new certificate $NEW_FP"
-              exit 1
-            fi
-            if [ "$V30_FP" != "$OLD_FP" ]; then
-              echo "ERROR: $apk v3.0 signer is '$V30_FP', expected the original certificate $OLD_FP"
-              exit 1
+            if [ "$HAS_ROTATION" = "true" ]; then
+              echo "$CERT_OUT" | grep -q "Verified using v3.1 scheme (APK Signature Scheme v3.1): true" || { echo "ERROR: $apk has no valid v3.1 (key rotation) signature"; exit 1; }
+              V31_FP=$(echo "$CERT_OUT" | awk '/V3\.1 Signer:.*certificate SHA-256 digest:/ {print tolower($NF); exit}')
+              V30_FP=$(echo "$CERT_OUT" | awk '/V3\.0 Signer:.*certificate SHA-256 digest:/ {print tolower($NF); exit}')
+              if [ "$V31_FP" != "$NEW_FP" ]; then
+                echo "ERROR: $apk v3.1 signer is '$V31_FP', expected the new certificate $NEW_FP"
+                exit 1
+              fi
+              if [ "$V30_FP" != "$OLD_FP" ]; then
+                echo "ERROR: $apk v3.0 signer is '$V30_FP', expected the original certificate $OLD_FP"
+                exit 1
+              fi
+            else
+              echo "$CERT_OUT" | tr 'A-Z' 'a-z' | grep -q "$NEW_FP" || { echo "ERROR: $apk is not signed with $NEW_FP"; exit 1; }
             fi
           done
 
-          # Each APK carries the bootstrap, the hook and the C development overlay of its own architecture only
+          # Each APK carries the hook of its own architecture; slim releases omit bootstrap/devpkgs (downloaded on demand)
           check_assets() {
             unzip -l "$1" > /tmp/apk-assets.txt
-            for need in "assets/bootstrap-$2.tar.zst" "assets/devpkgs-$2.tar" "assets/libcortex-hook-$2.so"; do
-              grep -q "$need" /tmp/apk-assets.txt || { echo "ERROR: $1 has no $need"; exit 1; }
-            done
-            for stray in "assets/bootstrap-$3.tar" "assets/devpkgs-$3.tar" "assets/libcortex-hook-$3.so"; do
-              if grep -q "$stray" /tmp/apk-assets.txt; then echo "ERROR: $1 still carries $stray"; exit 1; fi
-            done
-            # Stored as it is (already compressed), so that the extractor reads it straight from the APK
-            unzip -v "$1" | grep "assets/bootstrap-$2.tar.zst" | grep -q " Stored " ||
-              { echo "ERROR: $1 compresses assets/bootstrap-$2.tar.zst again"; exit 1; }
+            grep -q "assets/libcortex-hook-$2.so" /tmp/apk-assets.txt || { echo "ERROR: $1 has no assets/libcortex-hook-$2.so"; exit 1; }
+            if grep -q "assets/libcortex-hook-$3.so" /tmp/apk-assets.txt; then echo "ERROR: $1 still carries assets/libcortex-hook-$3.so"; exit 1; fi
+            if [ "$IS_SLIM_RELEASE" = "true" ]; then
+              for stray in "assets/bootstrap-" "assets/devpkgs-"; do
+                if grep -q "$stray" /tmp/apk-assets.txt; then echo "ERROR: slim release $1 still carries $stray"; exit 1; fi
+              done
+            else
+              for need in "assets/bootstrap-$2.tar.zst" "assets/devpkgs-$2.tar.zst"; do
+                grep -q "$need" /tmp/apk-assets.txt || { echo "ERROR: $1 has no $need"; exit 1; }
+              done
+              for stray in "assets/bootstrap-$3.tar" "assets/devpkgs-$3.tar"; do
+                if grep -q "$stray" /tmp/apk-assets.txt; then echo "ERROR: $1 still carries $stray"; exit 1; fi
+              done
+              # Stored as it is (already compressed), so that the extractor reads it straight from the APK
+              unzip -v "$1" | grep "assets/bootstrap-$2.tar.zst" | grep -q " Stored " ||
+                { echo "ERROR: $1 compresses assets/bootstrap-$2.tar.zst again"; exit 1; }
+            fi
           }
           check_assets release-apks/Cortex-arm64-v8a-signed.apk arm64 arm
           check_assets release-apks/Cortex-armeabi-v7a-signed.apk arm arm64
@@ -595,7 +656,13 @@ jobs:
         if: github.event_name != 'pull_request' && github.event.inputs.dry_run != 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
         working-directory: release-apks
         run: |
-          sha256sum Cortex-arm64-v8a-signed.apk Cortex-armeabi-v7a-signed.apk > SHA256SUMS.txt
+          sha256sum \
+            Cortex-arm64-v8a-signed.apk \
+            Cortex-armeabi-v7a-signed.apk \
+            bootstrap-arm64.tar.zst \
+            bootstrap-arm.tar.zst \
+            devpkgs-arm64.tar.zst \
+            devpkgs-arm.tar.zst > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Attest the APKs
@@ -676,6 +743,10 @@ jobs:
           gh release create "$VERSION" \
             release-apks/Cortex-arm64-v8a-signed.apk \
             release-apks/Cortex-armeabi-v7a-signed.apk \
+            release-apks/bootstrap-arm64.tar.zst \
+            release-apks/bootstrap-arm.tar.zst \
+            release-apks/devpkgs-arm64.tar.zst \
+            release-apks/devpkgs-arm.tar.zst \
             release-apks/SHA256SUMS.txt \
             --target "$(git rev-parse HEAD)" \
             --title "Cortex Release $VERSION" \

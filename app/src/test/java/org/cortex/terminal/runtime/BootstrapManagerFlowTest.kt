@@ -398,4 +398,91 @@ class BootstrapManagerFlowTest {
         assertEquals(reported.sorted(), reported)
         assertEquals(100, reported.last())
     }
+
+    private fun startMiniHttpServer(routes: Map<String, Pair<Int, ByteArray>>): Pair<Int, () -> Unit> {
+        val server = java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"))
+        val running = java.util.concurrent.atomic.AtomicBoolean(true)
+        val thread = Thread {
+            while (running.get()) {
+                try {
+                    val sock = server.accept()
+                    sock.use { s ->
+                        val reader = s.getInputStream().bufferedReader()
+                        val reqLine = reader.readLine() ?: return@use
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                        }
+                        val path = reqLine.split(" ").getOrNull(1) ?: "/"
+                        val (code, body) = routes[path] ?: (404 to ByteArray(0))
+                        val out = s.getOutputStream()
+                        out.write("HTTP/1.1 $code OK\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        out.write(body)
+                        out.flush()
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        thread.isDaemon = true
+        thread.start()
+        return server.localPort to {
+            running.set(false)
+            try { server.close() } catch (_: Exception) {}
+        }
+    }
+
+    @Test
+    fun downloadReleaseAsset_downloadsAndVerifiesSha256() {
+        val payload = byteArrayOf(0x28, 0xB5.toByte(), 0x2F, 0xFD.toByte()) + ByteArray(1024) { (it % 251).toByte() }
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(payload)
+            .joinToString("") { "%02x".format(it) }
+        val (port, stop) = startMiniHttpServer(
+            mapOf(
+                "/bootstrap-arm64.tar.zst" to (200 to payload),
+                "/SHA256SUMS.txt" to (200 to "$sha  bootstrap-arm64.tar.zst\n".toByteArray())
+            )
+        )
+        val prev = BootstrapManager.releaseDownloadBaseUrls
+        val dest = File(context.cacheDir, "test-dl-ok.tar.zst")
+        try {
+            BootstrapManager.releaseDownloadBaseUrls = listOf("http://127.0.0.1:$port")
+            var lastRead = 0L
+            val ok = BootstrapManager.downloadReleaseAsset("bootstrap-arm64.tar.zst", dest) { read, _ ->
+                lastRead = read
+            }
+            assertTrue(ok)
+            assertTrue(dest.exists())
+            assertArrayEquals(payload, dest.readBytes())
+            assertEquals(payload.size.toLong(), lastRead)
+        } finally {
+            BootstrapManager.releaseDownloadBaseUrls = prev
+            dest.delete()
+            stop()
+        }
+    }
+
+    @Test
+    fun downloadReleaseAsset_rejectsSha256MismatchAndCleansUp() {
+        val payload = byteArrayOf(0x28, 0xB5.toByte(), 0x2F, 0xFD.toByte(), 1, 2, 3, 4)
+        val wrongSha = "0".repeat(64)
+        val (port, stop) = startMiniHttpServer(
+            mapOf(
+                "/bootstrap-arm64.tar.zst" to (200 to payload),
+                "/SHA256SUMS.txt" to (200 to "$wrongSha  bootstrap-arm64.tar.zst\n".toByteArray())
+            )
+        )
+        val prev = BootstrapManager.releaseDownloadBaseUrls
+        val dest = File(context.cacheDir, "test-dl-bad.tar.zst")
+        try {
+            BootstrapManager.releaseDownloadBaseUrls = listOf("http://127.0.0.1:$port")
+            assertFalse(BootstrapManager.downloadReleaseAsset("bootstrap-arm64.tar.zst", dest, null))
+            assertFalse(dest.exists())
+            assertFalse(File(dest.parentFile, dest.name + ".part").exists())
+        } finally {
+            BootstrapManager.releaseDownloadBaseUrls = prev
+            dest.delete()
+            stop()
+        }
+    }
 }

@@ -129,4 +129,12 @@
     <string name="desktop_retry">Coba lagi</string>
     <string name="desktop_key_keyboard">Keyboard</string>
     <string name="desktop_stop">Hentikan</string>
+    <string name="bootstrap_downloading">Menyiapkan lingkungan Cortex Glibc…\nKoneksi internet diperlukan. Mengunduh sistem dasar…</string>
+    <string name="bootstrap_downloading_size">Menyiapkan lingkungan Cortex Glibc…\nKoneksi internet diperlukan. Mengunduh sistem dasar (%1$s MB / %2$s MB)…</string>
+    <string name="bootstrap_internet_required_title">Koneksi Internet Diperlukan</string>
+    <string name="bootstrap_internet_required_message">Cortex memerlukan koneksi internet untuk mengunduh sistem dasar Ubuntu saat pertama kali dijalankan.\n\nPeriksa koneksi Anda lalu coba lagi.</string>
+    <string name="bootstrap_retry">Coba Lagi</string>
+    <string name="bootstrap_close">Tutup</string>
+    <string name="bootstrap_download_not_found_title">Paket Sistem Belum Tersedia</string>
+    <string name="bootstrap_download_not_found_message">Sistem dasar Ubuntu tidak ditemukan di server rilis (HTTP 404).\n\nSilakan coba lagi sebentar lagi atau periksa pembaruan aplikasi.</string>
 </resources>

@@ -3,16 +3,52 @@ package org.cortex.terminal.runtime
 import android.content.Context
 import android.os.Process
 import android.util.Log
+import org.cortex.terminal.BuildConfig
 import org.cortex.terminal.pty.PtyNative
 import org.cortex.terminal.pty.PtyProcess
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.PushbackInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
 object BootstrapManager {
+    enum class BootstrapPhase {
+        DOWNLOADING,
+        EXTRACTING
+    }
+
+    data class BootstrapStatus(
+        val phase: BootstrapPhase,
+        val percent: Int? = null,
+        val downloadedBytes: Long = 0L,
+        val totalBytes: Long = -1L
+    )
+
+    enum class DownloadFailure {
+        NONE,
+        NETWORK,
+        NOT_FOUND
+    }
+
     private const val TAG = "BootstrapManager"
     const val CURRENT_BOOTSTRAP_VERSION = 12901
+
+    @Volatile
+    var lastBootstrapNetworkError: Boolean = false
+        private set
+
+    @Volatile
+    var lastBootstrapFailure: DownloadFailure = DownloadFailure.NONE
+        private set
+
+    internal var releaseDownloadBaseUrls: List<String> = listOf(
+        "https://github.com/troublescope/cortex/releases/download/v${BuildConfig.VERSION_NAME}",
+        "https://github.com/troublescope/cortex/releases/latest/download"
+    )
 
     fun initializeFileSystem(context: Context) {
         val root = Environment.getCortexRoot(context)
@@ -247,8 +283,43 @@ object BootstrapManager {
      * Extracts and sets up the Ubuntu base system. [onProgress] gets the share of the archive read so
      * far (0-100) while it is extracted, from the extracting thread.
      */
-    fun installBootstrapFromAssets(context: Context, onProgress: ((Int) -> Unit)? = null): Boolean {
-        val assetName = findBootstrapAsset(context) ?: return false
+    fun installBootstrapFromAssets(
+        context: Context,
+        onProgress: ((Int) -> Unit)? = null,
+        onStatus: ((BootstrapStatus) -> Unit)? = null
+    ): Boolean {
+        lastBootstrapNetworkError = false
+        lastBootstrapFailure = DownloadFailure.NONE
+        val assetName = findBootstrapAsset(context)
+        if (assetName == null) {
+            val arch = if (Process.is64Bit()) "arm64" else "arm"
+            val remoteAsset = "bootstrap-$arch.tar.zst"
+            val cached = File(context.cacheDir, remoteAsset)
+            onStatus?.invoke(BootstrapStatus(BootstrapPhase.DOWNLOADING, null, 0L, -1L))
+            val result = downloadReleaseAssetWithReason(remoteAsset, cached) { read, total ->
+                val pct = if (total > 0L) ((read * 100L) / total).toInt().coerceIn(0, 100) else null
+                onStatus?.invoke(BootstrapStatus(BootstrapPhase.DOWNLOADING, pct, read, total))
+            }
+            if (result != DownloadFailure.NONE) {
+                lastBootstrapNetworkError = true
+                lastBootstrapFailure = result
+                cached.delete()
+                return false
+            }
+            return try {
+                onStatus?.invoke(BootstrapStatus(BootstrapPhase.EXTRACTING, null))
+                installBootstrap(
+                    context = context,
+                    open = { cached.inputStream() },
+                    onProgress = { pct ->
+                        onProgress?.invoke(pct)
+                        onStatus?.invoke(BootstrapStatus(BootstrapPhase.EXTRACTING, pct))
+                    }
+                )
+            } finally {
+                cached.delete()
+            }
+        }
         // The archive is read from the APK file itself first, and checked against the CRC the APK
         // records for it: on a Xiaomi phone with Android 17 the bytes AssetManager gave were damaged
         // (zstd: "corruption detected"), and the install went on with half a system. AssetManager
@@ -270,7 +341,15 @@ object BootstrapManager {
         val fromAssets: () -> InputStream = {
             CrcCheckedInputStream(context.assets.open(assetName), expectedCrc, "$assetName (AssetManager)")
         }
-        return installBootstrap(context, fromApkFile, fallbackOpen = fromAssets, onProgress = onProgress)
+        return installBootstrap(
+            context = context,
+            open = fromApkFile,
+            fallbackOpen = fromAssets,
+            onProgress = { pct ->
+                onProgress?.invoke(pct)
+                onStatus?.invoke(BootstrapStatus(BootstrapPhase.EXTRACTING, pct))
+            }
+        )
     }
 
     /** [installBootstrapFromAssets] with the archive (tar, tar.gz or tar.zst) from [open], which tests use. */
@@ -503,24 +582,204 @@ object BootstrapManager {
      * from installing, see [DevPackages]. Unpacks about 17 MB, so call it from a background thread.
      */
     fun ensureDevPackages(context: Context, root: File) {
-        val outcome = DevPackages.ensureInstalled(
-            root = root,
-            tmpDir = context.cacheDir,
-            openOverlay = {
-                DevPackages.assetNames(Process.is64Bit()).firstNotNullOfOrNull { name ->
-                    try {
-                        context.assets.open(name)
-                    } catch (e: java.io.IOException) {
-                        null
+        val is64 = Process.is64Bit()
+        val arch = if (is64) "arm64" else "arm"
+        var downloadedCache: File? = null
+        try {
+            val outcome = DevPackages.ensureInstalled(
+                root = root,
+                tmpDir = context.cacheDir,
+                openOverlay = {
+                    val fromAssets = DevPackages.assetNames(is64).firstNotNullOfOrNull { name ->
+                        try {
+                            context.assets.open(name)
+                        } catch (e: java.io.IOException) {
+                            null
+                        }
+                    }
+                    if (fromAssets != null) {
+                        fromAssets
+                    } else {
+                        val remoteName = "devpkgs-$arch.tar.zst"
+                        val cached = File(context.cacheDir, remoteName)
+                        if (downloadReleaseAsset(remoteName, cached, null)) {
+                            downloadedCache = cached
+                            cached.inputStream()
+                        } else {
+                            cached.delete()
+                            null
+                        }
+                    }
+                },
+                extract = { tar, dest -> extractTarInto(tar, dest) },
+                log = { Log.i(TAG, it) }
+            )
+            if (outcome.result == DevPackages.Result.FAILED) {
+                Log.e(TAG, "C development packages were not installed: $outcome")
+            }
+        } finally {
+            downloadedCache?.delete()
+        }
+    }
+
+    internal fun downloadReleaseAsset(
+        assetName: String,
+        destFile: File,
+        onProgress: ((downloadedBytes: Long, totalBytes: Long) -> Unit)?
+    ): Boolean = downloadReleaseAssetWithReason(assetName, destFile, onProgress) == DownloadFailure.NONE
+
+    private fun downloadReleaseAssetWithReason(
+        assetName: String,
+        destFile: File,
+        onProgress: ((downloadedBytes: Long, totalBytes: Long) -> Unit)?
+    ): DownloadFailure {
+        var sawNotFound = false
+        for (base in releaseDownloadBaseUrls) {
+            val cleanBase = base.trimEnd('/')
+            val expectedSha = fetchExpectedSha256("$cleanBase/SHA256SUMS.txt", assetName)
+            when (downloadFromUrl("$cleanBase/$assetName", destFile, expectedSha, onProgress)) {
+                DownloadFailure.NONE -> return DownloadFailure.NONE
+                DownloadFailure.NOT_FOUND -> sawNotFound = true
+                DownloadFailure.NETWORK -> Unit
+            }
+        }
+        return if (sawNotFound) DownloadFailure.NOT_FOUND else DownloadFailure.NETWORK
+    }
+
+    private fun fetchExpectedSha256(sumsUrl: String, assetName: String): String? {
+        return try {
+            val conn = openRedirectingConnection(sumsUrl) ?: return null
+            try {
+                if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
+                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                for (line in text.lineSequence()) {
+                    val parts = line.trim().split(Regex("\\s+"), limit = 2)
+                    if (parts.size == 2 && parts[1].removePrefix("*").substringAfterLast('/') == assetName) {
+                        val hex = parts[0].lowercase()
+                        if (hex.length == 64 && hex.all { it in '0'..'9' || it in 'a'..'f' }) {
+                            return hex
+                        }
                     }
                 }
-            },
-            extract = { tar, dest -> extractTarInto(tar, dest) },
-            log = { Log.i(TAG, it) }
-        )
-        if (outcome.result == DevPackages.Result.FAILED) {
-            Log.e(TAG, "C development packages were not installed: $outcome")
+                null
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "SHA256SUMS unavailable at $sumsUrl: ${e.message}")
+            null
         }
+    }
+
+    private fun downloadFromUrl(
+        urlStr: String,
+        destFile: File,
+        expectedSha256: String?,
+        onProgress: ((Long, Long) -> Unit)?
+    ): DownloadFailure {
+        val partFile = File(destFile.parentFile, destFile.name + ".part")
+        return try {
+            destFile.parentFile?.mkdirs()
+            val conn = openRedirectingConnection(urlStr) ?: return DownloadFailure.NETWORK
+            try {
+                val code = conn.responseCode
+                if (code != HttpURLConnection.HTTP_OK) {
+                    Log.w(TAG, "Download $urlStr failed with HTTP $code")
+                    return if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                        DownloadFailure.NOT_FOUND
+                    } else {
+                        DownloadFailure.NETWORK
+                    }
+                }
+                val total = conn.contentLengthLong
+                val digest = if (expectedSha256 != null) MessageDigest.getInstance("SHA-256") else null
+                var downloaded = 0L
+                var lastReportMs = 0L
+                val buf = ByteArray(64 * 1024)
+                conn.inputStream.use { input ->
+                    FileOutputStream(partFile).use { output ->
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            output.write(buf, 0, n)
+                            digest?.update(buf, 0, n)
+                            downloaded += n
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (onProgress != null && (now - lastReportMs >= 100 || (total > 0 && downloaded >= total))) {
+                                lastReportMs = now
+                                onProgress(downloaded, total)
+                            }
+                        }
+                        output.fd.sync()
+                    }
+                }
+                if (downloaded <= 0L || (total > 0L && downloaded != total)) {
+                    Log.e(TAG, "Incomplete download for $urlStr: $downloaded / $total bytes")
+                    partFile.delete()
+                    return DownloadFailure.NETWORK
+                }
+                if (destFile.name.endsWith(".zst")) {
+                    val magic = ByteArray(4)
+                    val read = partFile.inputStream().use { it.read(magic) }
+                    if (read < 4 ||
+                        magic[0] != 0x28.toByte() ||
+                        magic[1] != 0xB5.toByte() ||
+                        magic[2] != 0x2F.toByte() ||
+                        magic[3] != 0xFD.toByte()
+                    ) {
+                        Log.e(TAG, "Downloaded $urlStr is not a valid zstd archive")
+                        partFile.delete()
+                        return DownloadFailure.NETWORK
+                    }
+                }
+                if (digest != null && expectedSha256 != null) {
+                    val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (!actualSha.equals(expectedSha256, ignoreCase = true)) {
+                        Log.e(TAG, "SHA-256 mismatch for $urlStr: expected $expectedSha256, got $actualSha")
+                        partFile.delete()
+                        return DownloadFailure.NETWORK
+                    }
+                }
+                if (destFile.exists()) destFile.delete()
+                if (!partFile.renameTo(destFile)) {
+                    partFile.delete()
+                    return DownloadFailure.NETWORK
+                }
+                DownloadFailure.NONE
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Download $urlStr failed: ${e.message}")
+            partFile.delete()
+            DownloadFailure.NETWORK
+        }
+    }
+
+    private fun openRedirectingConnection(startUrl: String): HttpURLConnection? {
+        var current = startUrl
+        repeat(5) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                setRequestProperty("User-Agent", "Cortex-Android/${BuildConfig.VERSION_NAME}")
+            }
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_MOVED_PERM ||
+                code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                code == HttpURLConnection.HTTP_SEE_OTHER ||
+                code == 307 || code == 308
+            ) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) return null
+                current = URL(URL(current), loc).toString()
+            } else {
+                return conn
+            }
+        }
+        return null
     }
 
     private fun extractTarInto(tar: File, dest: File): Boolean {

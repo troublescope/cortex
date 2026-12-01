@@ -343,10 +343,21 @@ class DevPackagesTest {
     }
 
     @Test
-    fun theAssetNamesFollowTheAbiAndTryTheUnpackedFormFirst() {
-        // the build stores devpkgs-*.tar.gz as devpkgs-*.tar in the APK; arm must not match arm64
-        assertEquals(listOf("devpkgs-arm64.tar", "devpkgs-arm64.tar.gz"), DevPackages.assetNames(true))
-        assertEquals(listOf("devpkgs-arm.tar", "devpkgs-arm.tar.gz"), DevPackages.assetNames(false))
+    fun theAssetNamesFollowTheAbiAndTryZstdFirst() {
+        assertEquals(listOf("devpkgs-arm64.tar.zst", "devpkgs-arm64.tar", "devpkgs-arm64.tar.gz"), DevPackages.assetNames(true))
+        assertEquals(listOf("devpkgs-arm.tar.zst", "devpkgs-arm.tar", "devpkgs-arm.tar.gz"), DevPackages.assetNames(false))
+    }
+
+    @Test
+    fun aZstdOverlayPassesThroughUntouchedToTheExtractor() {
+        val root = newRoot()
+        val payload = byteArrayOf(0x28, 0xB5.toByte(), 0x2F, 0xFD.toByte(), 1, 2, 3, 4)
+        val extractor = FakeExtractor(overlayStanzas())
+
+        val outcome = install(root, extractor, overlay = payload)
+
+        assertEquals(outcome.toString(), DevPackages.Result.INSTALLED, outcome.result)
+        assertArrayEquals(payload, extractor.seen)
     }
 
     @Test
