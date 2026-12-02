@@ -115,6 +115,7 @@ object Environment {
             "HOSTNAME=localhost",
             "PS1=\\u@\\h:\\w\\$ ",
             "ENV=$home/.profile",
+            "INPUTRC=$home/.inputrc",
             "DPKG_DEB_THREADS_MAX=1",
             "XZ_OPT=-T1",
             "XZ_DEFAULTS=-T1",

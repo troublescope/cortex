@@ -16,6 +16,20 @@ case $- in *i*) ;; *) return 0 2>/dev/null || exit 0 ;; esac
 # nvm refuses to load when PREFIX is set (a Termux leftover).
 unset PREFIX
 
+# Ensure GNU readline is in emacs mode with standard arrow/navigation bindings.
+set -o emacs 2>/dev/null || true
+if [ -f "$HOME/.inputrc" ]; then
+    bind -f "$HOME/.inputrc" 2>/dev/null || true
+fi
+bind '"\e[A": previous-history' 2>/dev/null || true
+bind '"\e[B": next-history' 2>/dev/null || true
+bind '"\e[C": forward-char' 2>/dev/null || true
+bind '"\e[D": backward-char' 2>/dev/null || true
+bind '"\eOA": previous-history' 2>/dev/null || true
+bind '"\eOB": next-history' 2>/dev/null || true
+bind '"\eOC": forward-char' 2>/dev/null || true
+bind '"\eOD": backward-char' 2>/dev/null || true
+
 # Re-read the user's startup files in the current shell (same as Ubuntu's
 # "source ~/.bashrc", plus the login files).
 reload() {
