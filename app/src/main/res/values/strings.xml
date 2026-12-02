@@ -103,6 +103,9 @@
     <string name="pref_font_size_title">Font Size</string>
     <string name="pref_session_tabs_title">Session tabs</string>
     <string name="pref_session_tabs_summary">A strip above the terminal for switching between sessions and starting new ones</string>
+    <string name="pref_shortcuts_title">Keyboard Shortcuts &amp; Key Bindings</string>
+    <string name="pref_shortcuts_summary">View hardware shortcuts and customize ~/.cortex/keys</string>
+    <string name="pref_shortcuts_guide">Hardware Keyboard:\n• Ctrl+Shift+T — New session tab\n• Ctrl+Shift+W — Close current tab\n• Ctrl+Tab / Ctrl+Shift+Tab — Switch tabs\n• Ctrl+Shift+F — Search terminal\n• Ctrl+Shift+C / Ctrl+Shift+V — Copy / Paste\n• Ctrl+Shift+= / Ctrl+- — Zoom in / out\n\nOn-Screen Keys:\nEdit ~/.cortex/keys to customize rows, labels, and macros (e.g. gs=\"git status\\n\").</string>
 
     <string name="pref_cat_language">Language</string>
     <string name="pref_language_title">App language</string>
@@ -140,6 +143,8 @@
     <string name="server_open">Open</string>
     <string name="server_copy_link">Copy link</string>
     <string name="desktop_title">Desktop</string>
+    <string name="drawer_files">Open Files</string>
+    <string name="drawer_files_open_failed">Could not open system Files app</string>
     <string name="drawer_desktop">Desktop (X11)</string>
     <string name="pref_cat_desktop">Desktop (X11)</string>
     <string name="pref_desktop_open_title">Open the desktop</string>

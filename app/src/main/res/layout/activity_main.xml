@@ -66,14 +66,14 @@
         android:paddingTop="8dp"
         android:paddingBottom="8dp">
 
-        <!-- Header: the name of the app, the desktop, the update check and the settings -->
+        <!-- Header: the name of the app, files, desktop, update check and settings -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="64dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingStart="20dp"
-            android:paddingEnd="10dp">
+            android:paddingStart="18dp"
+            android:paddingEnd="12dp">
 
             <TextView
                 android:id="@+id/drawerTitle"
@@ -83,52 +83,63 @@
                 android:text="@string/app_name"
                 android:textColor="@color/cortex_text_primary"
                 android:textStyle="bold"
-                android:textSize="20sp" />
+                android:textSize="19sp" />
+
+            <!-- Open Cortex home folder in Android Files -->
+            <ImageView
+                android:id="@+id/btnDrawerFiles"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:padding="10dp"
+                android:src="@drawable/ic_folder"
+                android:contentDescription="@string/drawer_files"
+                android:background="@drawable/icon_circle_bg" />
 
             <!-- The desktop (X11) -->
             <ImageView
                 android:id="@+id/btnDrawerDesktop"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_marginEnd="4dp"
-                android:padding="11dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:padding="10dp"
                 android:src="@drawable/ic_desktop"
                 android:contentDescription="@string/drawer_desktop"
                 android:background="@drawable/icon_circle_bg" />
 
             <FrameLayout
                 android:id="@+id/layoutUpdateBadge"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_marginEnd="4dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
                 android:background="@drawable/icon_circle_bg"
                 android:clickable="true"
                 android:focusable="true">
 
                 <ImageView
                     android:id="@+id/btnUpdateCheck"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
                     android:layout_gravity="center"
                     android:src="@drawable/ic_update"
                     android:contentDescription="@string/check_for_updates" />
 
                 <View
                     android:id="@+id/updateRedDot"
-                    android:layout_width="9dp"
-                    android:layout_height="9dp"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
                     android:layout_gravity="top|end"
-                    android:layout_marginTop="7dp"
-                    android:layout_marginEnd="7dp"
+                    android:layout_marginTop="6dp"
+                    android:layout_marginEnd="6dp"
                     android:background="@drawable/badge_red_dot"
                     android:visibility="gone" />
             </FrameLayout>
 
             <ImageView
                 android:id="@+id/btnDrawerSettings"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:padding="11dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:padding="10dp"
                 android:src="@drawable/ic_settings"
                 android:contentDescription="@string/settings"
                 android:background="@drawable/icon_circle_bg" />

@@ -606,6 +606,7 @@ class TerminalView @JvmOverloads constructor(
 
     /** Called with the new size in sp when two fingers changed it, so that it is kept. */
     var onTextSizeChangedByPinch: ((Float) -> Unit)? = null
+    var onTerminalShortcut: ((TerminalShortcut) -> Unit)? = null
 
     fun setTerminalTextSize(sp: Float) {
         terminalTextSizeSp = sp
@@ -2053,6 +2054,7 @@ class TerminalView @JvmOverloads constructor(
         }
         clearSelection()
         scrollOffset = 0
+        if (keyCode != KeyEvent.KEYCODE_DEL) clearImeComposing?.invoke()
         val isAppCursor = sess.emulator.isApplicationCursorKeys
         val bytes = KeyMapper.getEscapeSequence(keyCode, ctrl, alt, isAppCursor, shift)
         return if (bytes != null) {
@@ -2064,6 +2066,18 @@ class TerminalView @JvmOverloads constructor(
         } else {
             false
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && isFocused &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+        ) {
+            if (onKeyDown(event.keyCode, event)) return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -2080,6 +2094,10 @@ class TerminalView @JvmOverloads constructor(
                 return true
             }
             null -> {}
+        }
+        terminalShortcut(keyCode, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed)?.let { shortcut ->
+            if (event.repeatCount == 0) onTerminalShortcut?.invoke(shortcut)
+            return true
         }
         // The keys of a keyboard's clipboard buttons, and delete over a selection
         when (keyCode) {
@@ -2221,6 +2239,27 @@ internal fun clipboardShortcut(keyCode: Int, ctrl: Boolean, shift: Boolean, alt:
     keyCode == KeyEvent.KEYCODE_C && ctrl && shift && !alt -> ClipboardShortcut.COPY
     keyCode == KeyEvent.KEYCODE_INSERT && ctrl && !shift && !alt -> ClipboardShortcut.COPY
     else -> null
+}
+
+enum class TerminalShortcut { NEW_TAB, CLOSE_TAB, NEXT_TAB, PREV_TAB, FIND, ZOOM_IN, ZOOM_OUT }
+
+/**
+ * Hardware keyboard shortcuts for session tabs, search, and text zoom.
+ * Uses Ctrl+Shift+<key> (and Ctrl+Tab) so terminal programs keep plain Ctrl+<key>.
+ */
+internal fun terminalShortcut(keyCode: Int, ctrl: Boolean, shift: Boolean, alt: Boolean): TerminalShortcut? {
+    if (!ctrl || alt) return null
+    return when {
+        keyCode == KeyEvent.KEYCODE_T && shift -> TerminalShortcut.NEW_TAB
+        keyCode == KeyEvent.KEYCODE_W && shift -> TerminalShortcut.CLOSE_TAB
+        keyCode == KeyEvent.KEYCODE_F && shift -> TerminalShortcut.FIND
+        keyCode == KeyEvent.KEYCODE_TAB && !shift -> TerminalShortcut.NEXT_TAB
+        keyCode == KeyEvent.KEYCODE_TAB && shift -> TerminalShortcut.PREV_TAB
+        (keyCode == KeyEvent.KEYCODE_EQUALS || keyCode == KeyEvent.KEYCODE_PLUS) && shift -> TerminalShortcut.ZOOM_IN
+        keyCode == KeyEvent.KEYCODE_PLUS -> TerminalShortcut.ZOOM_IN
+        keyCode == KeyEvent.KEYCODE_MINUS -> TerminalShortcut.ZOOM_OUT
+        else -> null
+    }
 }
 
 /**

@@ -19,6 +19,8 @@
 
     <string-array name="terminal_theme_entries">
         <item>@string/theme_amoled_default</item>
+        <item>Cortex Aurora</item>
+        <item>Oxocarbon Dark</item>
         <item>Catppuccin Mocha</item>
         <item>Light</item>
         <item>Tokyo Night</item>
@@ -36,6 +38,8 @@
 
     <string-array name="terminal_theme_values" translatable="false">
         <item>amoled</item>
+        <item>aurora</item>
+        <item>oxocarbon</item>
         <item>catppuccin</item>
         <item>light</item>
         <item>tokyo_night</item>

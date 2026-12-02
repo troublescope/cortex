@@ -224,11 +224,41 @@ object ShellProfile {
      * @param rootfsReady false while the Ubuntu base system has not been extracted yet; missing
      *   files are then left alone and created by the next call.
      */
+    internal val DEFAULT_INPUTRC = """
+        # Cortex readline defaults: ensure arrow/navigation keys work in both normal and application cursor mode.
+        set editing-mode emacs
+        "\e[A": previous-history
+        "\e[B": next-history
+        "\e[C": forward-char
+        "\e[D": backward-char
+        "\eOA": previous-history
+        "\eOB": next-history
+        "\eOC": forward-char
+        "\eOD": backward-char
+        "\e[H": beginning-of-line
+        "\e[F": end-of-line
+        "\eOH": beginning-of-line
+        "\eOF": end-of-line
+        "\e[3~": delete-char
+        "\e[1;5C": forward-word
+        "\e[1;5D": backward-word
+    """.trimIndent() + "\n"
+
     fun ensureUserStartupFiles(home: File, skel: File?, rootfsReady: Boolean = true) {
         home.mkdirs()
         ensureFile(File(home, ".profile"), skel?.let { File(it, ".profile") }, DEFAULT_PROFILE, "", rootfsReady)
         ensureFile(File(home, ".bashrc"), skel?.let { File(it, ".bashrc") }, DEFAULT_BASHRC, CORTEX_PROMPT_LINE, rootfsReady)
+        ensureInputRc(File(home, ".inputrc"), rootfsReady)
         removeLegacyHelperScripts(File(home, ".local/bin"))
+    }
+
+    private fun ensureInputRc(target: File, rootfsReady: Boolean) {
+        if (!rootfsReady || target.exists()) return
+        try {
+            writeAtomically(target, DEFAULT_INPUTRC)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to ensure .inputrc", e)
+        }
     }
 
     private fun ensureFile(target: File, skelFile: File?, fallback: String, suffix: String, rootfsReady: Boolean) {

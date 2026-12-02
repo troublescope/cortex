@@ -81,4 +81,40 @@ class KeyMapperTest {
         assertEquals("\u001b[24;5~", seq(android.view.KeyEvent.KEYCODE_F12, ctrl = true))
         assertEquals("keys without a modified form stay", "\t", seq(android.view.KeyEvent.KEYCODE_TAB, ctrl = true))
     }
+
+    @Test
+    fun terminalShortcuts_mapTabSearchAndZoomWithoutStealingPlainCtrl() {
+        assertEquals(
+            org.cortex.terminal.view.TerminalShortcut.NEW_TAB,
+            org.cortex.terminal.view.terminalShortcut(android.view.KeyEvent.KEYCODE_T, ctrl = true, shift = true, alt = false)
+        )
+        assertEquals(
+            null,
+            org.cortex.terminal.view.terminalShortcut(android.view.KeyEvent.KEYCODE_T, ctrl = true, shift = false, alt = false)
+        )
+        assertEquals(
+            org.cortex.terminal.view.TerminalShortcut.CLOSE_TAB,
+            org.cortex.terminal.view.terminalShortcut(android.view.KeyEvent.KEYCODE_W, ctrl = true, shift = true, alt = false)
+        )
+        assertEquals(
+            org.cortex.terminal.view.TerminalShortcut.NEXT_TAB,
+            org.cortex.terminal.view.terminalShortcut(android.view.KeyEvent.KEYCODE_TAB, ctrl = true, shift = false, alt = false)
+        )
+        assertEquals(
+            org.cortex.terminal.view.TerminalShortcut.PREV_TAB,
+            org.cortex.terminal.view.terminalShortcut(android.view.KeyEvent.KEYCODE_TAB, ctrl = true, shift = true, alt = false)
+        )
+        assertEquals(
+            org.cortex.terminal.view.TerminalShortcut.FIND,
+            org.cortex.terminal.view.terminalShortcut(android.view.KeyEvent.KEYCODE_F, ctrl = true, shift = true, alt = false)
+        )
+        assertEquals(
+            org.cortex.terminal.view.TerminalShortcut.ZOOM_IN,
+            org.cortex.terminal.view.terminalShortcut(android.view.KeyEvent.KEYCODE_EQUALS, ctrl = true, shift = true, alt = false)
+        )
+        assertEquals(
+            org.cortex.terminal.view.TerminalShortcut.ZOOM_OUT,
+            org.cortex.terminal.view.terminalShortcut(android.view.KeyEvent.KEYCODE_MINUS, ctrl = true, shift = false, alt = false)
+        )
+    }
 }

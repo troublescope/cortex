@@ -137,4 +137,9 @@
     <string name="bootstrap_close">Tutup</string>
     <string name="bootstrap_download_not_found_title">Paket Sistem Belum Tersedia</string>
     <string name="bootstrap_download_not_found_message">Sistem dasar Ubuntu tidak ditemukan di server rilis (HTTP 404).\n\nSilakan coba lagi sebentar lagi atau periksa pembaruan aplikasi.</string>
+    <string name="pref_shortcuts_title">Shortcut Keyboard &amp; Key Bindings</string>
+    <string name="pref_shortcuts_summary">Lihat shortcut keyboard dan kustomisasi ~/.cortex/keys</string>
+    <string name="pref_shortcuts_guide">Keyboard Fisik:\n• Ctrl+Shift+T — Tab sesi baru\n• Ctrl+Shift+W — Tutup tab aktif\n• Ctrl+Tab / Ctrl+Shift+Tab — Pindah tab\n• Ctrl+Shift+F — Cari di terminal\n• Ctrl+Shift+C / Ctrl+Shift+V — Salin / Tempel\n• Ctrl+Shift+= / Ctrl+- — Perbesar / perkecil teks\n\nTombol Layar:\nEdit ~/.cortex/keys untuk mengatur baris, label, dan makro (mis. gs=\"git status\\n\").</string>
+    <string name="drawer_files">Buka Folder</string>
+    <string name="drawer_files_open_failed">Tidak dapat membuka aplikasi Files sistem</string>
 </resources>

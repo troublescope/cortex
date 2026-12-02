@@ -199,6 +199,56 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
 
+        binding.btnDrawerFiles.setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.START)
+            openCortexFilesFolder()
+        }
+
+        terminalView.onTerminalShortcut = { shortcut ->
+            when (shortcut) {
+                org.cortex.terminal.view.TerminalShortcut.NEW_TAB -> {
+                    createNewSession()
+                    terminalView.invalidate()
+                }
+                org.cortex.terminal.view.TerminalShortcut.CLOSE_TAB -> {
+                    val current = sessionManager.currentSession
+                    if (current != null && sessionManager.sessions.size > 1) {
+                        sessionManager.removeSession(current)
+                        terminalView.session = sessionManager.currentSession
+                        sessionAdapter.notifyDataSetChanged()
+                        refreshTabs()
+                        terminalView.invalidate()
+                    }
+                }
+                org.cortex.terminal.view.TerminalShortcut.NEXT_TAB -> {
+                    val count = sessionManager.sessions.size
+                    if (count > 1) {
+                        sessionManager.switchTo((sessionManager.currentSessionIndex + 1) % count)
+                        terminalView.session = sessionManager.currentSession
+                        sessionAdapter.notifyDataSetChanged()
+                        refreshTabs()
+                        terminalView.invalidate()
+                    }
+                }
+                org.cortex.terminal.view.TerminalShortcut.PREV_TAB -> {
+                    val count = sessionManager.sessions.size
+                    if (count > 1) {
+                        sessionManager.switchTo((sessionManager.currentSessionIndex - 1 + count) % count)
+                        terminalView.session = sessionManager.currentSession
+                        sessionAdapter.notifyDataSetChanged()
+                        refreshTabs()
+                        terminalView.invalidate()
+                    }
+                }
+                org.cortex.terminal.view.TerminalShortcut.FIND -> {
+                    if (searchBar.isShowing()) hideTerminalSearch(animated = true)
+                    else showTerminalSearch(animated = true)
+                }
+                org.cortex.terminal.view.TerminalShortcut.ZOOM_IN -> adjustTerminalTextSize(1f)
+                org.cortex.terminal.view.TerminalShortcut.ZOOM_OUT -> adjustTerminalTextSize(-1f)
+            }
+        }
+
         instance = this
         // Start foreground service FIRST so the 5s startForeground() ANR
         // window starts ticking while the UI keeps initializing.
@@ -523,6 +573,8 @@ class MainActivity : AppCompatActivity() {
         btnDrawerSettings.imageTintList = ColorStateList.valueOf(p.textDim)
         btnDrawerKeyboard.background = Chrome.buttonBackground(p, 16 * density, hairline, filled = false)
         btnDrawerKeyboard.setTextColor(p.text)
+        binding.btnDrawerFiles.background = roundButton()
+        binding.btnDrawerFiles.imageTintList = ColorStateList.valueOf(p.textDim)
         binding.btnDrawerDesktop.background = roundButton()
         binding.btnDrawerDesktop.imageTintList = ColorStateList.valueOf(p.textDim)
         btnDrawerNewSession.background = Chrome.buttonBackground(p, 16 * density, hairline, filled = true)
@@ -888,9 +940,46 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun openCortexFilesFolder() {
+        val rootUri = android.provider.DocumentsContract.buildRootUri(
+            "${packageName}.documents",
+            org.cortex.terminal.documents.DocumentPaths.ROOT_ID
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(rootUri, android.provider.DocumentsContract.Root.MIME_TYPE_ITEM)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, rootUri)
+                })
+            } catch (_: Exception) {
+                Toast.makeText(this, R.string.drawer_files_open_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun adjustTerminalTextSize(deltaSp: Float) {
+        val next = (terminalView.terminalTextSizeSp + deltaSp).coerceIn(6f, 36f)
+        if (next != terminalView.terminalTextSizeSp) {
+            terminalView.setTerminalTextSize(next)
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
+                .edit()
+                .putString("terminal_font_size", next.toInt().toString())
+                .apply()
+        }
+    }
+
     private fun checkAndRequestStoragePermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!android.os.Environment.isExternalStorageManager()) {
+            if (android.os.Environment.isExternalStorageManager()) {
+                Environment.ensureStorageSymlinks(this)
+            } else {
                 AlertDialog.Builder(this)
                     .setTitle(R.string.storage_permission_title)
                     .setMessage(R.string.storage_permission_message)
@@ -922,6 +1011,8 @@ class MainActivity : AppCompatActivity() {
             }
             if (missing.isNotEmpty()) {
                 ActivityCompat.requestPermissions(this, missing.toTypedArray(), 1001)
+            } else {
+                Environment.ensureStorageSymlinks(this)
             }
         }
     }

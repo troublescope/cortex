@@ -139,6 +139,17 @@ class SettingsActivity : AppCompatActivity() {
             findPreference<ListPreference>("terminal_font_size")?.summaryProvider =
                 Preference.SummaryProvider<ListPreference> { pref -> pref.entry ?: pref.value?.let { "$it sp" } }
 
+            findPreference<Preference>("keyboard_shortcuts")?.setOnPreferenceClickListener {
+                val ctx = requireContext()
+                val dialog = androidx.appcompat.app.AlertDialog.Builder(ctx)
+                    .setTitle(R.string.pref_shortcuts_title)
+                    .setMessage(R.string.pref_shortcuts_guide)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .create()
+                org.cortex.terminal.view.ChromeDialog.style(dialog).show()
+                true
+            }
+
             findPreference<Preference>("telegram_contact_pref")?.setOnPreferenceClickListener {
                 try {
                     val intent = android.content.Intent(

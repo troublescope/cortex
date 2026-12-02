@@ -137,4 +137,9 @@
     <string name="bootstrap_close">Close</string>
     <string name="bootstrap_download_not_found_title">System Package Unavailable</string>
     <string name="bootstrap_download_not_found_message">Could not find the Ubuntu base system on the release server (HTTP 404).\n\nPlease try again shortly or check for an app update.</string>
+    <string name="pref_shortcuts_title">Keyboard Shortcuts &amp; Key Bindings</string>
+    <string name="pref_shortcuts_summary">View hardware shortcuts and customize ~/.cortex/keys</string>
+    <string name="pref_shortcuts_guide">Hardware Keyboard:\n• Ctrl+Shift+T — New session tab\n• Ctrl+Shift+W — Close current tab\n• Ctrl+Tab / Ctrl+Shift+Tab — Switch tabs\n• Ctrl+Shift+F — Search terminal\n• Ctrl+Shift+C / Ctrl+Shift+V — Copy / Paste\n• Ctrl+Shift+= / Ctrl+- — Zoom in / out\n\nOn-Screen Keys:\nEdit ~/.cortex/keys to customize rows, labels, and macros (e.g. gs=\"git status\\n\").</string>
+    <string name="drawer_files">Open Files</string>
+    <string name="drawer_files_open_failed">Could not open system Files app</string>
 </resources>

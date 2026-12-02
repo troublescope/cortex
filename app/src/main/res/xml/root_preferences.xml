@@ -22,6 +22,11 @@
             app:key="show_session_tabs"
             app:summary="@string/pref_session_tabs_summary"
             app:title="@string/pref_session_tabs_title" />
+
+        <Preference
+            app:key="keyboard_shortcuts"
+            app:summary="@string/pref_shortcuts_summary"
+            app:title="@string/pref_shortcuts_title" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="@string/pref_cat_remote">

@@ -145,4 +145,39 @@ object Environment {
 
         return envList.toTypedArray()
     }
+
+    /**
+     * Creates Termux-style ~/storage symlinks (shared, downloads, documents, pictures, dcim)
+     * pointing to /storage/emulated/0 when they do not already exist.
+     */
+    fun ensureStorageSymlinks(context: Context) {
+        val home = getHomeDir(context)
+        if (!home.isDirectory) return
+        val externalRoot = android.os.Environment.getExternalStorageDirectory() ?: return
+        val storageDir = File(home, "storage")
+        if (!storageDir.exists()) {
+            storageDir.mkdirs()
+        }
+        if (!storageDir.isDirectory) return
+
+        val links = mapOf(
+            "shared" to externalRoot,
+            "downloads" to File(externalRoot, android.os.Environment.DIRECTORY_DOWNLOADS),
+            "documents" to File(externalRoot, android.os.Environment.DIRECTORY_DOCUMENTS),
+            "pictures" to File(externalRoot, android.os.Environment.DIRECTORY_PICTURES),
+            "dcim" to File(externalRoot, android.os.Environment.DIRECTORY_DCIM)
+        )
+        for ((name, target) in links) {
+            val link = File(storageDir, name)
+            try {
+                // Use lstat so broken symlinks are also detected and not overwritten if already present
+                android.system.Os.lstat(link.absolutePath)
+            } catch (_: android.system.ErrnoException) {
+                try {
+                    android.system.Os.symlink(target.absolutePath, link.absolutePath)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
 }

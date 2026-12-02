@@ -39,6 +39,56 @@ object TerminalColor {
                 Color.rgb(0xa6, 0xad, 0xc8)  // 15
             )
         ),
+        "aurora" to ColorScheme(
+            id = "aurora",
+            displayName = "Cortex Aurora",
+            fg = Color.rgb(0xe2, 0xe8, 0xf0),
+            bg = Color.rgb(0x0b, 0x10, 0x20),
+            cursor = Color.rgb(0x38, 0xbd, 0xf8),
+            ansi = intArrayOf(
+                Color.rgb(0x1e, 0x29, 0x3b), // 0
+                Color.rgb(0xf4, 0x72, 0xb6), // 1
+                Color.rgb(0x34, 0xd3, 0x99), // 2
+                Color.rgb(0xfb, 0xbf, 0x24), // 3
+                Color.rgb(0x38, 0xbd, 0xf8), // 4
+                Color.rgb(0xa7, 0x8b, 0xfa), // 5
+                Color.rgb(0x22, 0xd3, 0xee), // 6
+                Color.rgb(0xcb, 0xd5, 0xe1), // 7
+                Color.rgb(0x64, 0x74, 0x8b), // 8
+                Color.rgb(0xfb, 0x71, 0x85), // 9
+                Color.rgb(0x4a, 0xde, 0x80), // 10
+                Color.rgb(0xfd, 0xe0, 0x47), // 11
+                Color.rgb(0x60, 0xa5, 0xfa), // 12
+                Color.rgb(0xc0, 0x84, 0xfc), // 13
+                Color.rgb(0x67, 0xe8, 0xf9), // 14
+                Color.rgb(0xf8, 0xfa, 0xfc)  // 15
+            )
+        ),
+        "oxocarbon" to ColorScheme(
+            id = "oxocarbon",
+            displayName = "Oxocarbon Dark",
+            fg = Color.rgb(0xf2, 0xf4, 0xf8),
+            bg = Color.rgb(0x16, 0x16, 0x16),
+            cursor = Color.rgb(0x78, 0xa9, 0xff),
+            ansi = intArrayOf(
+                Color.rgb(0x26, 0x26, 0x26), // 0
+                Color.rgb(0xee, 0x53, 0x96), // 1
+                Color.rgb(0x42, 0xbe, 0x65), // 2
+                Color.rgb(0xff, 0xd6, 0x66), // 3
+                Color.rgb(0x78, 0xa9, 0xff), // 4
+                Color.rgb(0xbe, 0x95, 0xff), // 5
+                Color.rgb(0x33, 0xb1, 0xff), // 6
+                Color.rgb(0xdd, 0xe1, 0xe6), // 7
+                Color.rgb(0x73, 0x79, 0x85), // 8
+                Color.rgb(0xff, 0x7e, 0xb6), // 9
+                Color.rgb(0x6f, 0xdc, 0x8c), // 10
+                Color.rgb(0xfe, 0xe2, 0x87), // 11
+                Color.rgb(0x82, 0xcf, 0xff), // 12
+                Color.rgb(0xd4, 0xbb, 0xff), // 13
+                Color.rgb(0x08, 0xbd, 0xba), // 14
+                Color.rgb(0xff, 0xff, 0xff)  // 15
+            )
+        ),
         "catppuccin" to ColorScheme(
             id = "catppuccin",
             displayName = "Catppuccin Mocha",
